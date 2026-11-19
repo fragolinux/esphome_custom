@@ -73,7 +73,7 @@ class Daikin312Climate : public climate::Climate, public Component {
   void set_swing_mode_(bool send);
   void set_custom_preset_(const std::string &preset);
   void set_preset_(bool send);
-  void set_custom_fan_mode_(const std::string &mode);
+  void apply_custom_fan_mode_(const std::string &mode);
   void transmit_state_();
   void clear_powerful_mode_();
   uint32_t powerful_mode_start_time_{0};

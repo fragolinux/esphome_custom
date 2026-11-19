@@ -28,7 +28,8 @@ Daikin312TurnOffTrigger = daikin_312_ns.class_(
     "Daikin312TurnOffTrigger", automation.Trigger.template()
 )
 
-CONFIG_SCHEMA = (
+CONFIG_SCHEMA = cv.All(
+    cv.only_with_arduino,
     climate.climate_schema(Daikin312Climate)
     .extend(
         {
@@ -58,6 +59,7 @@ async def to_code(config):
         enable_serial()
 
     var = await climate.new_climate(config)
+    climate.set_custom_fan_modes(var, ["Max", "Turbo"])
     await cg.register_component(var, config)
 
     pin = await cg.gpio_pin_expression(config[CONF_PIN])

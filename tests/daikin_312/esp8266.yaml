@@ -1,0 +1,11 @@
+substitutions:
+  ir_pin: GPIO4
+
+esphome:
+  name: daikin312-esp8266-test
+
+esp8266:
+  board: nodemcuv2
+
+packages:
+  common: !include common.yaml

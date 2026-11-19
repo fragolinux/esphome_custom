@@ -160,7 +160,22 @@ Connection-only diagnostic that bypasses `ble_client`/`cobi_bike`: it logs the h
 ### `daikin_312`
 
 A climate component for controlling Daikin air conditioners that usage the 312-bit protocol (e.g., using the ARC466A58 remote).
-The implementation uses a custom logic for the IR protocol.
+The implementation uses custom logic for the IR protocol.
+
+**Compatibility:** Compile-tested with ESPHome 2026.11.0 on ESP8266 and classic
+ESP32 using the Arduino framework. IRremoteESP8266 requires Arduino; pure ESP-IDF
+configurations are rejected during validation. For ESP32, explicitly select:
+
+```yaml
+esp32:
+  board: esp32dev  # Replace with your supported Arduino board
+  framework:
+    type: arduino
+```
+
+Custom fan modes use the Climate entity API introduced to replace the removed
+ClimateTraits setter. Select state uses the current entity-preference API.
+See [compile tests](tests/daikin_312/README.md) for validation commands and scope.
 
 **Features:**
 - Implements `climate` platform for controlling mode, temperature, fan speed, etc.

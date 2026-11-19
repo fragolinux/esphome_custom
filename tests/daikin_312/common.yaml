@@ -1,0 +1,62 @@
+external_components:
+  - source:
+      type: local
+      path: ../../esphome/components
+    components: [daikin_312]
+
+logger:
+
+sensor:
+  - platform: template
+    id: room_temperature
+    lambda: return 22.0;
+  - platform: template
+    id: external_temperature
+    lambda: return 23.0;
+
+text_sensor:
+  - platform: template
+    id: external_mode
+  - platform: template
+    id: external_fan
+  - platform: template
+    id: external_swing
+
+climate:
+  - platform: daikin_312
+    id: test_ac
+    name: Test AC
+    pin: ${ir_pin}
+    sensor: room_temperature
+    external_mode: external_mode
+    external_temperature: external_temperature
+    external_fan_mode: external_fan
+    external_swing_mode: external_swing
+    on_turn_off:
+      - logger.log: AC turned off
+
+switch:
+  - platform: daikin_312
+    daikin_312_id: test_ac
+    type: purify
+    name: Purify
+    restore_mode: RESTORE_DEFAULT_ON
+  - platform: daikin_312
+    daikin_312_id: test_ac
+    type: eye
+    name: Eye
+  - platform: daikin_312
+    daikin_312_id: test_ac
+    type: eye_auto
+    name: Eye Auto
+
+select:
+  - platform: daikin_312
+    daikin_312_id: test_ac
+    type: light
+    name: Light
+    initial_option: Dim
+  - platform: daikin_312
+    daikin_312_id: test_ac
+    type: beep
+    name: Beep

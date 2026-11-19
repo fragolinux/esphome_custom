@@ -70,7 +70,11 @@ void Daikin312Climate::setup() {
 
   // Syncing Remote settings
   this->set_mode_(false);
-  this->set_fan_mode_(false);
+  if (!this->get_custom_fan_mode().empty()) {
+    this->apply_custom_fan_mode_(this->get_custom_fan_mode());
+  } else {
+    this->set_fan_mode_(false);
+  }
   this->set_swing_mode_(false);
   this->set_target_temperature_(false);
 
@@ -123,8 +127,6 @@ climate::ClimateTraits Daikin312Climate::traits() {
       {climate::CLIMATE_FAN_AUTO, climate::CLIMATE_FAN_QUIET, climate::CLIMATE_FAN_LOW,
        climate::CLIMATE_FAN_MEDIUM, climate::CLIMATE_FAN_HIGH});
 
-  traits.set_supported_custom_fan_modes({"Max", "Turbo"});
-
   traits.set_supported_swing_modes({climate::CLIMATE_SWING_OFF, climate::CLIMATE_SWING_BOTH,
                                     climate::CLIMATE_SWING_VERTICAL, climate::CLIMATE_SWING_HORIZONTAL});
 
@@ -152,8 +154,8 @@ void Daikin312Climate::control(const climate::ClimateCall &call) {
 
   if (call.has_custom_fan_mode() &&
       (this->get_custom_fan_mode().empty() || this->get_custom_fan_mode() != call.get_custom_fan_mode())) {
-    this->fan_mode.reset();
     this->set_custom_fan_mode_(call.get_custom_fan_mode());
+    this->apply_custom_fan_mode_(call.get_custom_fan_mode());
     this->transmit_state_();
   }
 
@@ -243,7 +245,7 @@ void Daikin312Climate::set_target_temperature_(bool send) {
   }
 }
 
-void Daikin312Climate::set_custom_fan_mode_(const std::string &mode) {
+void Daikin312Climate::apply_custom_fan_mode_(const std::string &mode) {
   if (str_equals_case_insensitive(mode, "Max")) {
     this->ac_->setFan(kDaikinFanMax);
     this->powerful_mode_active_ = false;

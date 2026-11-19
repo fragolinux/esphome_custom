@@ -1,0 +1,14 @@
+# Negative test: daikin_312 must reject pure ESP-IDF at schema validation.
+substitutions:
+  ir_pin: GPIO4
+
+esphome:
+  name: daikin312-idf-rejected
+
+esp32:
+  board: esp32dev
+  framework:
+    type: esp-idf
+
+packages:
+  common: !include common.yaml

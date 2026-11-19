@@ -1,0 +1,13 @@
+substitutions:
+  ir_pin: GPIO4
+
+esphome:
+  name: daikin312-esp32-test
+
+esp32:
+  board: esp32dev
+  framework:
+    type: arduino
+
+packages:
+  common: !include common.yaml

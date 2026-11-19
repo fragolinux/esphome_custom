@@ -11,7 +11,7 @@ void Daikin312Select::setup() {
     return;
 
   // Setup preferences for state restoration
-  this->pref_ = global_preferences->make_preference<size_t>(this->get_preference_hash());
+  this->pref_ = this->make_entity_preference<size_t>();
   
   size_t restored_index;
   bool has_restored = this->pref_.load(&restored_index) && this->has_index(restored_index);
