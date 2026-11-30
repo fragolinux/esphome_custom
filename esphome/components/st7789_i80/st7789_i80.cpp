@@ -6,6 +6,9 @@
 #include "esphome/components/display/display_color_utils.h"
 #include <driver/gpio.h>
 #include <esp_heap_caps.h>
+#include <esp_memory_utils.h>
+#include <algorithm>
+#include <cstring>
 
 namespace esphome {
 namespace st7789_i80 {
@@ -170,28 +173,8 @@ void ST7789I80::setup() {
   }
   App.feed_wdt();
 
-  // Allocate persistent DMA buffer for fill() - this must live for the lifetime of the display
-  this->fill_buffer_pixels_ = this->width_ * FILL_ROWS_PER_CHUNK;
-  this->fill_buffer_ = (uint16_t *)heap_caps_malloc(
-      this->fill_buffer_pixels_ * sizeof(uint16_t),
-      MALLOC_CAP_DMA | MALLOC_CAP_8BIT);
-  if (this->fill_buffer_ == nullptr) {
-    ESP_LOGE(TAG, "Failed to allocate DMA buffer for fill()");
-    this->mark_failed();
-    return;
-  }
-  
-  // Allocate DMA transfer buffer for draw_pixels_at() - same size as fill buffer
-  // LVGL and other callers may pass non-DMA-capable memory, so we copy to this buffer
-  this->dma_transfer_buffer_size_ = this->fill_buffer_pixels_ * sizeof(uint16_t);
-  this->dma_transfer_buffer_ = (uint8_t *)heap_caps_malloc(
-      this->dma_transfer_buffer_size_,
-      MALLOC_CAP_DMA | MALLOC_CAP_8BIT);
-  if (this->dma_transfer_buffer_ == nullptr) {
-    ESP_LOGE(TAG, "Failed to allocate DMA transfer buffer");
-    this->mark_failed();
-    return;
-  }
+  // No persistent buffers here any more: fill() allocates its own while it runs, and the bounce buffer
+  // of draw_pixels_at() is allocated only if a caller ever passes memory that DMA cannot read directly.
 
   // Small delay for display to stabilize
   delay(50);
@@ -259,6 +242,38 @@ void ST7789I80::draw_pixels_at(int x_start, int y_start, int w, int h, const uin
   
   esp_err_t err = ESP_OK;
   const size_t bytes_per_pixel = 2;  // RGB565
+
+  // Fast path: a contiguous block that DMA can read directly and that is 4-byte aligned. LVGL on a chip
+  // without PSRAM draws from internal RAM, so this is the normal case: no copy and no extra buffer.
+  // The transfer is cut in pieces no bigger than max_transfer_bytes, the limit set when the bus was created.
+  if (x_offset == 0 && x_pad == 0 && y_offset == 0 && esp_ptr_dma_capable(ptr) &&
+      (reinterpret_cast<uintptr_t>(ptr) % 4 == 0) && (w % 2 == 0)) {
+    const int max_rows = std::max<int>(1, (this->width_ * this->height_ * 2 / 10) / (w * (int) bytes_per_pixel));
+    const uint8_t *src_direct = ptr;
+    int y_cur = y_start;
+    int rows_left = h;
+    while (rows_left > 0) {
+      const int rows = std::min(rows_left, max_rows);
+      err = esp_lcd_panel_draw_bitmap(this->panel_handle_, x_start, y_cur, x_start + w, y_cur + rows, src_direct);
+      if (err != ESP_OK)
+        break;
+      src_direct += (size_t) rows * w * bytes_per_pixel;
+      y_cur += rows;
+      rows_left -= rows;
+    }
+    // The source belongs to the caller: it must stay untouched until DMA has finished reading it.
+    this->wait_for_pending_transfers_();
+    if (err != ESP_OK) {
+      ESP_LOGE(TAG, "Failed to draw bitmap: %s", esp_err_to_name(err));
+    }
+    return;
+  }
+
+  // Fallback (original behaviour): copy to a DMA-safe bounce buffer in chunks.
+  if (!this->ensure_transfer_buffer_()) {
+    ESP_LOGE(TAG, "No memory for the transfer buffer");
+    return;
+  }
   const size_t max_pixels_per_transfer = this->dma_transfer_buffer_size_ / bytes_per_pixel;
   
   if (x_offset == 0 && x_pad == 0 && y_offset == 0) {
@@ -337,7 +352,7 @@ void ST7789I80::draw_pixel_at(int x, int y, Color color) {
 }
 
 void ST7789I80::fill(Color color) {
-  if (this->panel_handle_ == nullptr || this->fill_buffer_ == nullptr)
+  if (this->panel_handle_ == nullptr)
     return;
 
   App.feed_wdt();
@@ -349,12 +364,19 @@ void ST7789I80::fill(Color color) {
   uint16_t color565 = display::ColorUtil::color_to_565(color);
   uint16_t pixel = __builtin_bswap16(color565);
 
-  // Pre-fill the persistent DMA buffer with the color
-  for (size_t i = 0; i < this->fill_buffer_pixels_; i++) {
-    this->fill_buffer_[i] = pixel;
+  // Temporary DMA buffer, freed at the end: fill() runs once at boot, so nothing stays allocated.
+  const size_t fill_pixels = (size_t) width * FILL_ROWS_PER_CHUNK;
+  uint16_t *fill_buffer =
+      (uint16_t *) heap_caps_malloc(fill_pixels * sizeof(uint16_t), MALLOC_CAP_DMA | MALLOC_CAP_8BIT);
+  if (fill_buffer == nullptr) {
+    ESP_LOGW(TAG, "fill(): no memory for the DMA buffer");
+    return;
+  }
+  for (size_t i = 0; i < fill_pixels; i++) {
+    fill_buffer[i] = pixel;
   }
 
-  const int rows_per_chunk = this->fill_buffer_pixels_ / width;
+  const int rows_per_chunk = FILL_ROWS_PER_CHUNK;
 
   for (int y = 0; y < height; y += rows_per_chunk) {
     int rows = rows_per_chunk;
@@ -366,7 +388,7 @@ void ST7789I80::fill(Color color) {
         this->panel_handle_,
         0, y,
         width, y + rows,
-        this->fill_buffer_);
+        fill_buffer);
 
     if (err != ESP_OK) {
       ESP_LOGE(TAG, "fill(): draw failed: %s", esp_err_to_name(err));
@@ -379,6 +401,21 @@ void ST7789I80::fill(Color color) {
     // Feed watchdog periodically
     App.feed_wdt();
   }
+
+  heap_caps_free(fill_buffer);
+}
+
+bool ST7789I80::ensure_transfer_buffer_() {
+  if (this->dma_transfer_buffer_ != nullptr)
+    return true;
+  this->dma_transfer_buffer_size_ = (size_t) this->width_ * FILL_ROWS_PER_CHUNK * sizeof(uint16_t);
+  this->dma_transfer_buffer_ =
+      (uint8_t *) heap_caps_malloc(this->dma_transfer_buffer_size_, MALLOC_CAP_DMA | MALLOC_CAP_8BIT);
+  if (this->dma_transfer_buffer_ == nullptr) {
+    this->dma_transfer_buffer_size_ = 0;
+    return false;
+  }
+  return true;
 }
 
 void ST7789I80::wait_for_pending_transfers_() {
