@@ -92,7 +92,7 @@ class ST7789I80 : public display::Display {
   // Persistent DMA buffer for fill() - allocated once, never freed during operation
   uint16_t *fill_buffer_{nullptr};
   size_t fill_buffer_pixels_{0};
-  static const int FILL_ROWS_PER_CHUNK = 20;  // Rows per DMA transfer
+  static const int FILL_ROWS_PER_CHUNK = 4;  // Rows per DMA transfer
   
   // DMA transfer buffer for draw_pixels_at() - LVGL buffers may not be DMA-capable
   uint8_t *dma_transfer_buffer_{nullptr};
