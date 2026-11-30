@@ -89,12 +89,14 @@ class ST7789I80 : public display::Display {
   esp_lcd_panel_io_handle_t io_handle_{nullptr};
   esp_lcd_panel_handle_t panel_handle_{nullptr};
   
-  // Persistent DMA buffer for fill() - allocated once, never freed during operation
-  uint16_t *fill_buffer_{nullptr};
-  size_t fill_buffer_pixels_{0};
-  static const int FILL_ROWS_PER_CHUNK = 4;  // Rows per DMA transfer
-  
-  // DMA transfer buffer for draw_pixels_at() - LVGL buffers may not be DMA-capable
+  // Rows per DMA transfer for fill() and for the fallback copy path of draw_pixels_at().
+  // The buffer for fill() is allocated only while fill() runs (it is called once at boot).
+  static const int FILL_ROWS_PER_CHUNK = 4;
+
+  // Bounce buffer for draw_pixels_at(), allocated lazily and ONLY if a caller passes memory that is not
+  // DMA-capable or not aligned. With LVGL on a chip without PSRAM the buffers are internal RAM, so the
+  // fast direct path is used and this buffer is never allocated (saves RAM).
+  bool ensure_transfer_buffer_();
   uint8_t *dma_transfer_buffer_{nullptr};
   size_t dma_transfer_buffer_size_{0};
 };
